@@ -1,0 +1,73 @@
+name: StudyTrack Pro APK Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract Project ZIP
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          import glob
+          import os
+          import shutil
+
+          zips = glob.glob("*.zip")
+          if not zips:
+              raise Exception("Project ZIP not found")
+
+          with zipfile.ZipFile(zips[0]) as z:
+              z.extractall("extracted")
+
+          candidates = []
+          for root, dirs, files in os.walk("extracted"):
+              if "settings.gradle" in files or "settings.gradle.kts" in files:
+                  candidates.append(root)
+
+          if not candidates:
+              raise Exception("Android project not found in ZIP")
+
+          project = candidates[0]
+
+          for item in os.listdir(project):
+              if item == ".github":
+                  continue
+              src = os.path.join(project, item)
+              dst = os.path.join(".", item)
+
+              if os.path.isdir(src):
+                  if os.path.exists(dst):
+                      shutil.rmtree(dst)
+                  shutil.copytree(src, dst)
+              else:
+                  shutil.copy2(src, dst)
+
+          print("Project extracted successfully")
+          PY
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyTrack-Pro-APK
+          path: app/build/outputs/apk/debug/*.apk
