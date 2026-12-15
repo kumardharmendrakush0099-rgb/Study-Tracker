@@ -1,10 +1,13 @@
-name: StudyTrack APK Build
+name: Study Tracker APK Build
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -20,54 +23,73 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extract Project ZIP
+      - name: Extract Android Project ZIP
         run: |
           python3 - <<'PY'
           import zipfile
           import glob
           import os
-          import shutil
 
           zips = glob.glob("*.zip")
+
           if not zips:
-              raise Exception("Project ZIP not found")
+              raise Exception("ERROR: No ZIP file found in repository root")
 
           with zipfile.ZipFile(zips[0]) as z:
               z.extractall("extracted")
 
+          print("ZIP extracted successfully")
+
           candidates = []
+
           for root, dirs, files in os.walk("extracted"):
               if "settings.gradle" in files or "settings.gradle.kts" in files:
                   candidates.append(root)
 
           if not candidates:
-              raise Exception("Android project not found in ZIP")
+              raise Exception("ERROR: Android Gradle project not found")
 
           project = candidates[0]
 
           for item in os.listdir(project):
+              source = os.path.join(project, item)
+              destination = os.path.join(os.getcwd(), item)
+
               if item == ".github":
                   continue
-              src = os.path.join(project, item)
-              dst = os.path.join(".", item)
 
-              if os.path.isdir(src):
-                  if os.path.exists(dst):
-                      shutil.rmtree(dst)
-                  shutil.copytree(src, dst)
+              if os.path.exists(destination):
+                  if os.path.isdir(destination):
+                      import shutil
+                      shutil.rmtree(destination)
+                  else:
+                      os.remove(destination)
+
+              if os.path.isdir(source):
+                  import shutil
+                  shutil.copytree(source, destination)
               else:
-                  shutil.copy2(src, dst)
+                  import shutil
+                  shutil.copy2(source, destination)
 
-          print("Project extracted successfully")
+          print("Android project prepared")
           PY
 
-      - name: Build APK
+      - name: Verify Gradle Files
+        run: |
+          ls -la
+          test -d app || (echo "ERROR: app folder missing" && exit 1)
+          test -f settings.gradle -o -f settings.gradle.kts
+          test -f gradlew || (echo "ERROR: Gradle wrapper missing" && exit 1)
+
+      - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: StudyTrack APK
+          name: Study-Tracker-APK
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
